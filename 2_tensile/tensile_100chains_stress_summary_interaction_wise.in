@@ -1,0 +1,180 @@
+# ------------------------------------------------------------------
+# Interaction-wise nonbonded energy/force analysis
+# Based on tensile_stress_summary.in
+#
+# Added outputs:
+#   PEG-PEG, PEG-CD, and CD-CD nonbonded energies and total force vectors
+#   Real-space xx pair virial stresses for the same three groups
+#
+# Notes:
+#   - Pair outputs use molecule inter to exclude same-molecule atom pairs.
+#   - Kspace outputs are long-range Coulomb group-group contributions.
+#   - PEG/CD groups are defined by molecule IDs, consistent with
+#     step_1_CD_PEG_data_stress_analyze.py.
+# ------------------------------------------------------------------
+
+units           real
+atom_style      full
+bond_style      hybrid harmonic
+angle_style     hybrid harmonic
+dihedral_style  hybrid fourier
+improper_style  hybrid cvff
+pair_style      hybrid lj/charmm/coul/long 9.0 10.0 10.0
+kspace_style    pppm 0.0001
+pair_modify     mix arithmetic
+special_bonds   amber
+
+# ----------------- Variable Section -----------------
+
+variable     numchains equal 100
+variable     TL equal 300
+variable     rate equal 1e-5
+
+# ----------------- Atom Definition Section -----------------
+
+read_data "Step10-final.data"
+include "system.in.settings"
+include "groups_PEG_CD.in"
+
+# ----------------- Calculation Section -----------------
+variable lo0_now equal lx
+variable lo equal ${lo0_now}
+variable strain equal (lx-${lo})/${lo}
+
+# Initial cross-sectional area for engineering stress.
+variable ly0_now equal ly
+variable lz0_now equal lz
+variable ly0 equal ${ly0_now}
+variable lz0 equal ${lz0_now}
+variable A0 equal ${ly0}*${lz0}
+
+# ========== Existing stress decomposition ==========
+compute s_pair all stress/atom NULL pair
+compute s_bond all stress/atom NULL bond
+compute s_ang  all stress/atom NULL angle
+compute s_dih  all stress/atom NULL dihedral
+compute s_imp  all stress/atom NULL improper
+compute s_ksp  all stress/atom NULL kspace
+compute s_ke   all stress/atom NULL ke
+compute atom_stress_total all stress/atom NULL
+
+compute S_pair all reduce sum c_s_pair[1]
+compute S_bond all reduce sum c_s_bond[1]
+compute S_ang  all reduce sum c_s_ang[1]
+compute S_dih  all reduce sum c_s_dih[1]
+compute S_imp  all reduce sum c_s_imp[1]
+compute S_ksp  all reduce sum c_s_ksp[1]
+compute S_ke   all reduce sum c_s_ke[1]
+
+# True-stress-like contributions using instantaneous volume, in atm.
+variable pxx_pair equal -(c_S_pair)/vol
+variable pxx_bond equal -(c_S_bond)/vol
+variable pxx_ang  equal -(c_S_ang)/vol
+variable pxx_dih  equal -(c_S_dih)/vol
+variable pxx_imp  equal -(c_S_imp)/vol
+variable pxx_ksp  equal -(c_S_ksp)/vol
+variable pxx_ke   equal -(c_S_ke)/vol
+
+variable pxx_bonded  equal v_pxx_bond+v_pxx_ang+v_pxx_dih+v_pxx_imp
+variable pxx_nonbond equal v_pxx_pair+v_pxx_ksp
+variable pxx_total equal v_pxx_bonded+v_pxx_nonbond+v_pxx_ke
+
+# ========== Group-group nonbonded energies and forces ==========
+# Energies are in kcal/mol and forces are in kcal/mol/Angstrom for units real.
+# molecule inter only applies to the real-space pair contribution.
+# Kspace is the long-range Coulomb group-group contribution.
+compute gg_pair_PEG_PEG PEG group/group PEG pair yes kspace no molecule inter
+compute gg_pair_PEG_CD  PEG group/group CD  pair yes kspace no molecule inter
+compute gg_pair_CD_CD   CD  group/group CD  pair yes kspace no molecule inter
+
+compute gg_ksp_PEG_PEG PEG group/group PEG pair no kspace yes
+compute gg_ksp_PEG_CD  PEG group/group CD  pair no kspace yes
+compute gg_ksp_CD_CD   CD  group/group CD  pair no kspace yes
+
+variable gg_pair_PEG_PEG_E_kcalmol equal c_gg_pair_PEG_PEG
+variable gg_pair_PEG_PEG_Fx        equal c_gg_pair_PEG_PEG[1]
+variable gg_pair_PEG_PEG_Fy        equal c_gg_pair_PEG_PEG[2]
+variable gg_pair_PEG_PEG_Fz        equal c_gg_pair_PEG_PEG[3]
+variable gg_ksp_PEG_PEG_E_kcalmol  equal c_gg_ksp_PEG_PEG
+variable gg_ksp_PEG_PEG_Fx         equal c_gg_ksp_PEG_PEG[1]
+variable gg_ksp_PEG_PEG_Fy         equal c_gg_ksp_PEG_PEG[2]
+variable gg_ksp_PEG_PEG_Fz         equal c_gg_ksp_PEG_PEG[3]
+variable gg_total_PEG_PEG_E_kcalmol equal v_gg_pair_PEG_PEG_E_kcalmol+v_gg_ksp_PEG_PEG_E_kcalmol
+variable gg_total_PEG_PEG_Fx        equal v_gg_pair_PEG_PEG_Fx+v_gg_ksp_PEG_PEG_Fx
+variable gg_total_PEG_PEG_Fy        equal v_gg_pair_PEG_PEG_Fy+v_gg_ksp_PEG_PEG_Fy
+variable gg_total_PEG_PEG_Fz        equal v_gg_pair_PEG_PEG_Fz+v_gg_ksp_PEG_PEG_Fz
+
+variable gg_pair_PEG_CD_E_kcalmol equal c_gg_pair_PEG_CD
+variable gg_pair_PEG_CD_Fx        equal c_gg_pair_PEG_CD[1]
+variable gg_pair_PEG_CD_Fy        equal c_gg_pair_PEG_CD[2]
+variable gg_pair_PEG_CD_Fz        equal c_gg_pair_PEG_CD[3]
+variable gg_ksp_PEG_CD_E_kcalmol  equal c_gg_ksp_PEG_CD
+variable gg_ksp_PEG_CD_Fx         equal c_gg_ksp_PEG_CD[1]
+variable gg_ksp_PEG_CD_Fy         equal c_gg_ksp_PEG_CD[2]
+variable gg_ksp_PEG_CD_Fz         equal c_gg_ksp_PEG_CD[3]
+variable gg_total_PEG_CD_E_kcalmol equal v_gg_pair_PEG_CD_E_kcalmol+v_gg_ksp_PEG_CD_E_kcalmol
+variable gg_total_PEG_CD_Fx        equal v_gg_pair_PEG_CD_Fx+v_gg_ksp_PEG_CD_Fx
+variable gg_total_PEG_CD_Fy        equal v_gg_pair_PEG_CD_Fy+v_gg_ksp_PEG_CD_Fy
+variable gg_total_PEG_CD_Fz        equal v_gg_pair_PEG_CD_Fz+v_gg_ksp_PEG_CD_Fz
+
+variable gg_pair_CD_CD_E_kcalmol equal c_gg_pair_CD_CD
+variable gg_pair_CD_CD_Fx        equal c_gg_pair_CD_CD[1]
+variable gg_pair_CD_CD_Fy        equal c_gg_pair_CD_CD[2]
+variable gg_pair_CD_CD_Fz        equal c_gg_pair_CD_CD[3]
+variable gg_ksp_CD_CD_E_kcalmol  equal c_gg_ksp_CD_CD
+variable gg_ksp_CD_CD_Fx         equal c_gg_ksp_CD_CD[1]
+variable gg_ksp_CD_CD_Fy         equal c_gg_ksp_CD_CD[2]
+variable gg_ksp_CD_CD_Fz         equal c_gg_ksp_CD_CD[3]
+variable gg_total_CD_CD_E_kcalmol equal v_gg_pair_CD_CD_E_kcalmol+v_gg_ksp_CD_CD_E_kcalmol
+variable gg_total_CD_CD_Fx        equal v_gg_pair_CD_CD_Fx+v_gg_ksp_CD_CD_Fx
+variable gg_total_CD_CD_Fy        equal v_gg_pair_CD_CD_Fy+v_gg_ksp_CD_CD_Fy
+variable gg_total_CD_CD_Fz        equal v_gg_pair_CD_CD_Fz+v_gg_ksp_CD_CD_Fz
+
+# ========== Interaction-wise real-space pair virial stress ==========
+compute s_PEG_PEG PEG stress/tally PEG
+compute s_PEG_CD  PEG stress/tally CD
+compute s_CD_CD   CD  stress/tally CD
+
+# Sample once so thermo and dump use the same per-atom stress on shared steps.
+reset_timestep 0
+fix pair_xx all ave/atom 50 1 50 c_s_PEG_PEG[1] c_s_PEG_CD[1] c_s_CD_CD[1]
+
+compute S_PEG_PEG all reduce sum f_pair_xx[1]
+compute S_PEG_CD  all reduce sum f_pair_xx[2]
+compute S_CD_CD   all reduce sum f_pair_xx[3]
+
+# Engineering stress along x in MPa, using A0*lx.
+variable PEG_PEG_pair_eng_MPa equal -(c_S_PEG_PEG)/(v_A0*lx)*0.101325
+variable PEG_CD_pair_eng_MPa  equal -(c_S_PEG_CD)/(v_A0*lx)*0.101325
+variable CD_CD_pair_eng_MPa   equal -(c_S_CD_CD)/(v_A0*lx)*0.101325
+variable pair_interaction_sum_eng_MPa equal v_PEG_PEG_pair_eng_MPa+v_PEG_CD_pair_eng_MPa+v_CD_CD_pair_eng_MPa
+
+thermo           50
+thermo_style custom step time temp v_strain press etotal ke pe vol lx ly lz pxx pyy pzz density v_pxx_bonded v_pxx_nonbond v_pxx_ke v_pxx_total &
+  v_gg_total_PEG_PEG_E_kcalmol v_gg_total_PEG_PEG_Fx v_gg_total_PEG_PEG_Fy v_gg_total_PEG_PEG_Fz &
+  v_gg_pair_PEG_PEG_E_kcalmol v_gg_pair_PEG_PEG_Fx v_gg_pair_PEG_PEG_Fy v_gg_pair_PEG_PEG_Fz &
+  v_gg_ksp_PEG_PEG_E_kcalmol v_gg_ksp_PEG_PEG_Fx v_gg_ksp_PEG_PEG_Fy v_gg_ksp_PEG_PEG_Fz &
+  v_gg_total_PEG_CD_E_kcalmol v_gg_total_PEG_CD_Fx v_gg_total_PEG_CD_Fy v_gg_total_PEG_CD_Fz &
+  v_gg_pair_PEG_CD_E_kcalmol v_gg_pair_PEG_CD_Fx v_gg_pair_PEG_CD_Fy v_gg_pair_PEG_CD_Fz &
+  v_gg_ksp_PEG_CD_E_kcalmol v_gg_ksp_PEG_CD_Fx v_gg_ksp_PEG_CD_Fy v_gg_ksp_PEG_CD_Fz &
+  v_gg_total_CD_CD_E_kcalmol v_gg_total_CD_CD_Fx v_gg_total_CD_CD_Fy v_gg_total_CD_CD_Fz &
+  v_gg_pair_CD_CD_E_kcalmol v_gg_pair_CD_CD_Fx v_gg_pair_CD_CD_Fy v_gg_pair_CD_CD_Fz &
+  v_gg_ksp_CD_CD_E_kcalmol v_gg_ksp_CD_CD_Fx v_gg_ksp_CD_CD_Fy v_gg_ksp_CD_CD_Fz &
+  c_S_PEG_PEG c_S_PEG_CD c_S_CD_CD v_PEG_PEG_pair_eng_MPa v_PEG_CD_pair_eng_MPa v_CD_CD_pair_eng_MPa v_pair_interaction_sum_eng_MPa
+
+dump             tension all custom 500 tensile-${numchains}chains_interaction_wise.lammpstrj id mol type x y z c_atom_stress_total[1] c_s_pair[1] c_s_bond[1] c_s_ang[1] c_s_dih[1] c_s_imp[1] c_s_ksp[1] c_s_ke[1] f_pair_xx[1] f_pair_xx[2] f_pair_xx[3]
+dump_modify      tension sort id colname 15 c_s_PEG_PEG[1] colname 16 c_s_PEG_CD[1] colname 17 c_s_CD_CD[1]
+
+# ----------------- Simulation Parameters -----------------
+variable          num_steps equal 200000
+variable          output_interval equal 500
+variable          num_segments equal v_num_steps/v_output_interval
+
+restart           ${output_interval} restart.tensile_x.1 restart.tensile_x.2
+
+fix               1 all deform 1 x erate ${rate} units box remap x
+fix               2 all npt temp ${TL} ${TL} $(100.0*dt) y 0 0 $(1000.0*dt) z 0 0 $(1000.0*dt)
+
+# ----------------- End of Simulation -----------------
+run                 ${num_steps}         # 总步数
+write_data          tensile-final.data   # 仅在最后输出一次 data 文件
